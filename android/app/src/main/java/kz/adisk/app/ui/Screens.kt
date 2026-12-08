@@ -1,0 +1,355 @@
+package kz.adisk.app.ui
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import kz.adisk.app.BuildInfo
+import kz.adisk.app.data.AuthKind
+import kz.adisk.app.data.Storage
+import kz.adisk.app.data.StorageType
+
+// ---------- Главный экран ----------
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreen(
+    storages: List<Storage>,
+    onAddStorage: () -> Unit,
+    onOpenStorage: (Storage) -> Unit,
+    onOpenPdf: (Uri) -> Unit,
+) {
+    val pickPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) onOpenPdf(uri)
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("А-Диск") },
+                actions = {
+                    IconButton(onClick = { pickPdf.launch(arrayOf("application/pdf")) }) {
+                        Icon(Icons.Filled.PictureAsPdf, contentDescription = "Открыть PDF")
+                    }
+                },
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = onAddStorage,
+                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                text = { Text("Подключить облако") },
+            )
+        },
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item { TestBuildCard(onOpenPdf = { pickPdf.launch(arrayOf("application/pdf")) }) }
+            if (storages.isEmpty()) {
+                item {
+                    Text(
+                        "Облака ещё не подключены. Нажмите «Подключить облако».",
+                        modifier = Modifier.fillMaxWidth().padding(top = 32.dp),
+                        textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                item { Text("Мои облака", style = MaterialTheme.typography.titleMedium) }
+                items(storages, key = { it.id }) { storage ->
+                    StorageRow(storage, onClick = { onOpenStorage(storage) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TestBuildCard(onOpenPdf: () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Тестовая сборка ${BuildInfo.versionName}", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Уже работает: просмотр PDF и список облаков. " +
+                    "Подключение к облакам и файлы в проводнике появятся в следующих сборках.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            OutlinedButton(onClick = onOpenPdf) {
+                Icon(Icons.Filled.PictureAsPdf, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Открыть PDF с телефона")
+            }
+        }
+    }
+}
+
+@Composable
+private fun StorageRow(storage: Storage, onClick: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Filled.Cloud,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(32.dp),
+            )
+            Spacer(Modifier.width(16.dp))
+            Column {
+                Text(storage.name, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    listOf(storage.type.title, storage.login, storage.server)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+// ---------- Добавление хранилища ----------
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AddStorageScreen(onBack: () -> Unit, onAdd: (Storage) -> Unit) {
+    var type by remember { mutableStateOf<StorageType?>(null) }
+    var name by remember { mutableStateOf("") }
+    var server by remember { mutableStateOf("") }
+    var login by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(if (type == null) "Выберите облако" else type!!.title) },
+                navigationIcon = {
+                    IconButton(onClick = { if (type == null) onBack() else type = null }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        val selected = type
+        if (selected == null) {
+            LazyColumn(Modifier.fillMaxSize().padding(padding)) {
+                items(StorageType.entries) { t ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .selectable(selected = false, onClick = {
+                                type = t
+                                name = t.title
+                            })
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = false, onClick = null)
+                        Spacer(Modifier.width(16.dp))
+                        Column {
+                            Text(t.title, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                t.hint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Название диска") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (selected.auth == AuthKind.SERVER_LOGIN || selected.auth == AuthKind.ACCESS_KEYS) {
+                    OutlinedTextField(
+                        value = server,
+                        onValueChange = { server = it },
+                        label = { Text("Адрес сервера") },
+                        placeholder = { Text("https://example.com/dav") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (selected.auth != AuthKind.OAUTH) {
+                    OutlinedTextField(
+                        value = login,
+                        onValueChange = { login = it },
+                        label = { Text(if (selected.auth == AuthKind.ACCESS_KEYS) "Ключ доступа" else "Логин или почта") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text(if (selected.auth == AuthKind.ACCESS_KEYS) "Секретный ключ" else "Пароль") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Text(
+                    if (selected.auth == AuthKind.OAUTH) {
+                        "Вход через браузер появится в следующей сборке. Сейчас облако только добавляется в список."
+                    } else {
+                        "В этой тестовой сборке пароль не сохраняется и не отправляется: подключение появится в следующей сборке."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        onAdd(
+                            Storage(
+                                type = selected,
+                                name = name.ifBlank { selected.title },
+                                server = server.trim(),
+                                login = login.trim(),
+                            )
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Добавить")
+                }
+            }
+        }
+    }
+}
+
+// ---------- Карточка хранилища ----------
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StorageDetailsScreen(storage: Storage, onBack: () -> Unit, onDelete: () -> Unit) {
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(storage.name) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { confirmDelete = true }) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Удалить")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            InfoLine("Тип", storage.type.title)
+            if (storage.server.isNotBlank()) InfoLine("Сервер", storage.server)
+            if (storage.login.isNotBlank()) InfoLine("Логин", storage.login)
+            InfoLine("Драйвер", storage.type.rcloneBackend)
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "Список файлов этого облака появится, когда в приложение будет встроен движок rclone.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Удалить «${storage.name}»?") },
+            text = { Text("Облако пропадёт из списка. Файлы в самом облаке не удаляются.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    onDelete()
+                }) { Text("Удалить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("Отмена") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun InfoLine(label: String, value: String) {
+    Column {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyLarge)
+    }
+}
