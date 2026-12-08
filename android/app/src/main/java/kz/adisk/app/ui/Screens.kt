@@ -47,7 +47,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
+import kz.adisk.app.cloud.GoogleDriveClient
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -125,8 +128,8 @@ private fun TestBuildCard(onOpenPdf: () -> Unit) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Тестовая сборка ${BuildInfo.versionName}", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Уже работает: просмотр PDF и список облаков. " +
-                    "Подключение к облакам и файлы в проводнике появятся в следующих сборках.",
+                "Уже работает: просмотр PDF и Google Drive (вход через окно Google, папки, " +
+                    "открытие файлов). Остальные облака пока только добавляются в список.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             OutlinedButton(onClick = onOpenPdf) {
@@ -213,6 +216,13 @@ fun AddStorageScreen(onBack: () -> Unit, onAdd: (Storage) -> Unit) {
                     }
                 }
             }
+        } else if (selected == StorageType.GOOGLE_DRIVE) {
+            GoogleSignInPanel(
+                modifier = Modifier.padding(padding),
+                onConnected = { email ->
+                    onAdd(Storage(type = selected, name = "Google Drive", login = email))
+                },
+            )
         } else {
             Column(
                 modifier = Modifier
@@ -284,6 +294,61 @@ fun AddStorageScreen(onBack: () -> Unit, onAdd: (Storage) -> Unit) {
                     Text("Добавить")
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun GoogleSignInPanel(modifier: Modifier, onConnected: (String) -> Unit) {
+    val authorizer = rememberGoogleAuthorizer()
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    Column(
+        modifier = modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            Icons.Filled.Cloud,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(64.dp),
+        )
+        Text(
+            "Откроется окно Google: выберите аккаунт и разрешите доступ к Диску. " +
+                "Пароль вводится только в окне Google, А-Диск его не видит.",
+            textAlign = TextAlign.Center,
+        )
+        Button(
+            enabled = !busy,
+            onClick = {
+                busy = true
+                error = null
+                authorizer.request(
+                    email = null,
+                    onToken = { token ->
+                        scope.launch {
+                            try {
+                                val about = GoogleDriveClient(token).about()
+                                onConnected(about.email)
+                            } catch (e: Exception) {
+                                error = e.message ?: "Не удалось получить данные аккаунта"
+                                busy = false
+                            }
+                        }
+                    },
+                    onError = {
+                        error = it
+                        busy = false
+                    },
+                )
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (busy) "Подключение…" else "Войти через Google") }
+        error?.let {
+            Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
         }
     }
 }

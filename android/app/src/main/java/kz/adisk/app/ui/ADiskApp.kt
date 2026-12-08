@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import kz.adisk.app.data.Storage
 import kz.adisk.app.data.StorageRepository
+import kz.adisk.app.data.StorageType
 
 /** Экраны приложения. */
 sealed interface Screen {
@@ -56,7 +57,16 @@ fun ADiskApp(externalPdf: Uri?, onExternalPdfShown: () -> Unit) {
                 screen = Screen.Home
             },
         )
-        is Screen.StorageDetails -> StorageDetailsScreen(
+        is Screen.StorageDetails -> if (current.storage.type == StorageType.GOOGLE_DRIVE) {
+            GoogleDriveScreen(
+                storage = current.storage,
+                onBack = { screen = Screen.Home },
+                onDelete = {
+                    updateStorages(storages.filterNot { it.id == current.storage.id })
+                    screen = Screen.Home
+                },
+            )
+        } else StorageDetailsScreen(
             storage = current.storage,
             onBack = { screen = Screen.Home },
             onDelete = {
