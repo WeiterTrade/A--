@@ -46,7 +46,17 @@ class GoogleAuthorizer(private val context: Context, private val scope: Coroutin
 
     internal fun onConsentResult(resultCode: Int, data: Intent?) {
         if (resultCode != Activity.RESULT_OK) {
-            onError?.invoke("Вход отменён.")
+            // Google часто возвращает «отмену» и тогда, когда приложение не зарегистрировано.
+            // Пробуем достать настоящую причину из ответа.
+            val reason = if (data == null) null else runCatching {
+                GoogleAuth.resultFromIntent(context, data)
+                null
+            }.exceptionOrNull()?.message
+            onError?.invoke(
+                reason ?: ("Google закрыл окно входа без доступа. Если вы не нажимали «Отмена», " +
+                    "значит Google не узнал приложение: проверьте в Google Cloud клиент Android " +
+                    "(пакет kz.adisk.app и SHA-1), включённый Google Drive API и свой Gmail в списке Test users.")
+            )
             return
         }
         try {
