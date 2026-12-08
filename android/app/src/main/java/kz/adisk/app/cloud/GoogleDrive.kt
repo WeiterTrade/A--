@@ -19,20 +19,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-/** Файл или папка в облаке. */
-data class CloudItem(
-    val id: String,
-    val name: String,
-    val isFolder: Boolean,
-    val mimeType: String,
-    val size: Long?,
-    val modified: String?,
-)
-
-data class CloudAbout(val email: String, val displayName: String, val usedBytes: Long?, val totalBytes: Long?)
-
-class CloudAuthException(message: String) : IOException(message)
-
 /**
  * Вход в Google: системное окно Google Play Services, где пользователь выбирает аккаунт
  * и подтверждает доступ к Диску. Пароль приложение не видит.
@@ -71,9 +57,15 @@ object GoogleAuth {
 }
 
 /** Клиент Google Drive API v3. Все запросы — по HTTPS с токеном доступа. */
-class GoogleDriveClient(private val accessToken: String) {
+class GoogleDriveClient(private val accessToken: String) : CloudClient {
 
-    suspend fun about(): CloudAbout = withContext(Dispatchers.IO) {
+    override val rootId = ROOT
+    override val rootName = "Мой диск"
+
+    override fun localFileName(item: CloudItem): String =
+        super.localFileName(item) + if (item.mimeType.startsWith("application/vnd.google-apps.")) ".pdf" else ""
+
+    override suspend fun about(): CloudAbout = withContext(Dispatchers.IO) {
         val json = getJson("$API/about?fields=user(emailAddress,displayName),storageQuota(limit,usage)")
         val user = json.getJSONObject("user")
         val quota = json.optJSONObject("storageQuota")
@@ -85,7 +77,7 @@ class GoogleDriveClient(private val accessToken: String) {
         )
     }
 
-    suspend fun list(folderId: String): List<CloudItem> = withContext(Dispatchers.IO) {
+    override suspend fun list(folderId: String): List<CloudItem> = withContext(Dispatchers.IO) {
         val result = mutableListOf<CloudItem>()
         var pageToken: String? = null
         val query = enc("'$folderId' in parents and trashed = false")
@@ -121,7 +113,7 @@ class GoogleDriveClient(private val accessToken: String) {
      * Скачивает файл в [target]. Документы Google (Документы, Таблицы, Презентации)
      * сохраняются как PDF. Возвращает MIME-тип скачанного файла.
      */
-    suspend fun download(item: CloudItem, target: File, onProgress: (Float) -> Unit): String =
+    override suspend fun download(item: CloudItem, target: File, onProgress: (Float) -> Unit): String =
         withContext(Dispatchers.IO) {
             val isGoogleDoc = item.mimeType.startsWith("application/vnd.google-apps.")
             val url = if (isGoogleDoc) {

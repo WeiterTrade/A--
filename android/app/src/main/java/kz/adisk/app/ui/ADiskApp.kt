@@ -12,6 +12,9 @@ import androidx.compose.ui.platform.LocalContext
 import kz.adisk.app.data.Storage
 import kz.adisk.app.data.StorageRepository
 import kz.adisk.app.data.StorageType
+import kz.adisk.app.data.TokenStore
+import kz.adisk.app.cloud.GoogleDriveClient
+import kz.adisk.app.cloud.YandexDiskClient
 
 /** Экраны приложения. */
 sealed interface Screen {
@@ -27,6 +30,8 @@ fun ADiskApp(externalPdf: Uri?, onExternalPdfShown: () -> Unit) {
     val repository = remember { StorageRepository(context.applicationContext) }
     var storages by remember { mutableStateOf(repository.load()) }
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
+    val tokens = remember { TokenStore(context.applicationContext) }
+    val googleAuthorizer = rememberGoogleAuthorizer()
 
     fun updateStorages(list: List<Storage>) {
         storages = list
@@ -57,23 +62,43 @@ fun ADiskApp(externalPdf: Uri?, onExternalPdfShown: () -> Unit) {
                 screen = Screen.Home
             },
         )
-        is Screen.StorageDetails -> if (current.storage.type == StorageType.GOOGLE_DRIVE) {
-            GoogleDriveScreen(
-                storage = current.storage,
-                onBack = { screen = Screen.Home },
-                onDelete = {
-                    updateStorages(storages.filterNot { it.id == current.storage.id })
-                    screen = Screen.Home
-                },
-            )
-        } else StorageDetailsScreen(
-            storage = current.storage,
-            onBack = { screen = Screen.Home },
-            onDelete = {
-                updateStorages(storages.filterNot { it.id == current.storage.id })
+        is Screen.StorageDetails -> {
+            val storage = current.storage
+            val remove = {
+                tokens.remove(storage.id)
+                updateStorages(storages.filterNot { it.id == storage.id })
                 screen = Screen.Home
-            },
-        )
+            }
+            when (storage.type) {
+                StorageType.GOOGLE_DRIVE -> CloudBrowserScreen(
+                    storage = storage,
+                    connect = { onClient, onError ->
+                        googleAuthorizer.request(
+                            email = storage.login.ifBlank { null },
+                            onToken = { onClient(GoogleDriveClient(it)) },
+                            onError = onError,
+                        )
+                    },
+                    onBack = { screen = Screen.Home },
+                    onDelete = remove,
+                )
+                StorageType.YANDEX -> CloudBrowserScreen(
+                    storage = storage,
+                    connect = { onClient, onError ->
+                        val token = tokens.get(storage.id)
+                        if (token == null) onError("Вход в Яндекс не сохранён. Отключите этот диск и подключите заново.")
+                        else onClient(YandexDiskClient(token))
+                    },
+                    onBack = { screen = Screen.Home },
+                    onDelete = remove,
+                )
+                else -> StorageDetailsScreen(
+                    storage = storage,
+                    onBack = { screen = Screen.Home },
+                    onDelete = remove,
+                )
+            }
+        }
         is Screen.Pdf -> PdfViewerScreen(uri = current.uri, onBack = { screen = Screen.Home })
     }
 }

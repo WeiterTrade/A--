@@ -65,22 +65,30 @@ import kotlinx.coroutines.launch
 import kz.adisk.app.cloud.CloudAbout
 import kz.adisk.app.cloud.CloudAuthException
 import kz.adisk.app.cloud.CloudItem
-import kz.adisk.app.cloud.GoogleDriveClient
+import kz.adisk.app.cloud.CloudClient
 import kz.adisk.app.data.Storage
 import java.io.File
 
 private data class Folder(val id: String, val name: String)
 
+/**
+ * Обозреватель файлов любого облака. [connect] выдаёт готовый клиент облака
+ * (при необходимости показывая окно входа) или сообщение об ошибке.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GoogleDriveScreen(storage: Storage, onBack: () -> Unit, onDelete: () -> Unit) {
+fun CloudBrowserScreen(
+    storage: Storage,
+    connect: (onClient: (CloudClient) -> Unit, onError: (String) -> Unit) -> Unit,
+    onBack: () -> Unit,
+    onDelete: () -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val authorizer = rememberGoogleAuthorizer()
 
-    var token by remember { mutableStateOf<String?>(null) }
+    var client by remember { mutableStateOf<CloudClient?>(null) }
     var authAttempts by remember { mutableIntStateOf(0) }
-    var path by remember { mutableStateOf(listOf(Folder(GoogleDriveClient.ROOT, "Мой диск"))) }
+    var path by remember { mutableStateOf<List<Folder>>(emptyList()) }
     var items by remember { mutableStateOf<List<CloudItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -94,10 +102,12 @@ fun GoogleDriveScreen(storage: Storage, onBack: () -> Unit, onDelete: () -> Unit
         loading = true
         error = null
         authAttempts++
-        authorizer.request(
-            email = storage.login.ifBlank { null },
-            onToken = { token = it },
-            onError = {
+        connect(
+            { connected ->
+                if (path.isEmpty()) path = listOf(Folder(connected.rootId, connected.rootName))
+                client = connected
+            },
+            {
                 error = it
                 loading = false
             },
@@ -106,14 +116,14 @@ fun GoogleDriveScreen(storage: Storage, onBack: () -> Unit, onDelete: () -> Unit
 
     LaunchedEffect(Unit) { signIn() }
 
-    LaunchedEffect(token, path, reload) {
-        val accessToken = token ?: return@LaunchedEffect
+    LaunchedEffect(client, path, reload) {
+        val cloud = client ?: return@LaunchedEffect
+        val folder = path.lastOrNull() ?: return@LaunchedEffect
         loading = true
         error = null
         try {
-            val client = GoogleDriveClient(accessToken)
-            if (about == null) about = runCatching { client.about() }.getOrNull()
-            items = client.list(path.last().id)
+            if (about == null) about = runCatching { cloud.about() }.getOrNull()
+            items = cloud.list(folder.id)
             authAttempts = 0
         } catch (e: CancellationException) {
             throw e
@@ -126,7 +136,7 @@ fun GoogleDriveScreen(storage: Storage, onBack: () -> Unit, onDelete: () -> Unit
     }
 
     fun openItem(item: CloudItem) {
-        val accessToken = token ?: return
+        val cloud = client ?: return
         if (item.isFolder) {
             path = path + Folder(item.id, item.name)
             return
@@ -135,10 +145,9 @@ fun GoogleDriveScreen(storage: Storage, onBack: () -> Unit, onDelete: () -> Unit
         scope.launch {
             download = item.name to 0f
             try {
-                val isGoogleDoc = item.mimeType.startsWith("application/vnd.google-apps.")
-                val safeName = item.name.replace('/', '_') + if (isGoogleDoc) ".pdf" else ""
-                val file = File(context.cacheDir, "downloads/${item.id}/$safeName")
-                val mime = GoogleDriveClient(accessToken).download(item, file) { progress ->
+                val dir = File(context.cacheDir, "downloads/${Integer.toHexString(item.id.hashCode())}")
+                val file = File(dir, cloud.localFileName(item))
+                val mime = cloud.download(item, file) { progress ->
                     download = item.name to progress
                 }
                 if (mime == "application/pdf") openedPdf = Uri.fromFile(file)
@@ -162,7 +171,7 @@ fun GoogleDriveScreen(storage: Storage, onBack: () -> Unit, onDelete: () -> Unit
                 TopAppBar(
                     title = {
                         Column {
-                            Text(path.last().name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(path.lastOrNull()?.name ?: storage.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
                                 storage.login.ifBlank { storage.name },
                                 style = MaterialTheme.typography.bodySmall,
@@ -176,7 +185,7 @@ fun GoogleDriveScreen(storage: Storage, onBack: () -> Unit, onDelete: () -> Unit
                         }
                     },
                     actions = {
-                        IconButton(onClick = { if (token == null) signIn() else reload++ }) {
+                        IconButton(onClick = { if (client == null) signIn() else reload++ }) {
                             Icon(Icons.Filled.Refresh, contentDescription = "Обновить")
                         }
                         IconButton(onClick = { confirmDelete = true }) {
@@ -255,7 +264,7 @@ fun GoogleDriveScreen(storage: Storage, onBack: () -> Unit, onDelete: () -> Unit
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Отключить «${storage.name}»?") },
-            text = { Text("Диск пропадёт из А-Диска. Файлы в Google Drive не удаляются.") },
+            text = { Text("Диск пропадёт из А-Диска. Файлы в самом облаке не удаляются.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false

@@ -50,7 +50,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalContext
+import com.yandex.authsdk.YandexAuthLoginOptions
+import com.yandex.authsdk.YandexAuthOptions
+import com.yandex.authsdk.YandexAuthResult
+import com.yandex.authsdk.YandexAuthSdk
+import kz.adisk.app.BuildConfig
 import kz.adisk.app.cloud.GoogleDriveClient
+import kz.adisk.app.cloud.YandexDiskClient
+import kz.adisk.app.data.TokenStore
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -128,8 +136,8 @@ private fun TestBuildCard(onOpenPdf: () -> Unit) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Тестовая сборка ${BuildInfo.versionName}", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Уже работает: просмотр PDF и Google Drive (вход через окно Google, папки, " +
-                    "открытие файлов). Остальные облака пока только добавляются в список.",
+                "Уже работает: просмотр PDF, Google Drive и Яндекс Диск (вход через окно " +
+                    "облака, папки, открытие файлов). Остальные облака пока только в списке.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             OutlinedButton(onClick = onOpenPdf) {
@@ -221,6 +229,16 @@ fun AddStorageScreen(onBack: () -> Unit, onAdd: (Storage) -> Unit) {
                 modifier = Modifier.padding(padding),
                 onConnected = { email ->
                     onAdd(Storage(type = selected, name = "Google Drive", login = email))
+                },
+            )
+        } else if (selected == StorageType.YANDEX) {
+            val context = LocalContext.current
+            YandexSignInPanel(
+                modifier = Modifier.padding(padding),
+                onConnected = { login, token ->
+                    val storage = Storage(type = selected, name = "Яндекс Диск", login = login)
+                    TokenStore(context.applicationContext).put(storage.id, token)
+                    onAdd(storage)
                 },
             )
         } else {
@@ -347,6 +365,78 @@ private fun GoogleSignInPanel(modifier: Modifier, onConnected: (String) -> Unit)
             },
             modifier = Modifier.fillMaxWidth(),
         ) { Text(if (busy) "Подключение…" else "Войти через Google") }
+        error?.let {
+            Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+@Composable
+private fun YandexSignInPanel(modifier: Modifier, onConnected: (login: String, token: String) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val configured = BuildConfig.YANDEX_CLIENT_ID.isNotBlank()
+
+    Column(
+        modifier = modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            Icons.Filled.Cloud,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(64.dp),
+        )
+        if (!configured) {
+            Text(
+                "Вход через Яндекс заработает, когда приложение будет зарегистрировано " +
+                    "на oauth.yandex.ru и его Client ID добавлен в сборку.",
+                textAlign = TextAlign.Center,
+            )
+            return@Column
+        }
+        val sdk = remember { YandexAuthSdk.create(YandexAuthOptions(context)) }
+        val launcher = rememberLauncherForActivityResult(sdk.contract) { result ->
+            when (result) {
+                is YandexAuthResult.Success -> {
+                    val token = result.token.value
+                    scope.launch {
+                        try {
+                            val about = YandexDiskClient(token).about()
+                            onConnected(about.email.ifBlank { about.displayName }, token)
+                        } catch (e: Exception) {
+                            error = e.message ?: "Не удалось открыть Яндекс Диск"
+                            busy = false
+                        }
+                    }
+                }
+                is YandexAuthResult.Failure -> {
+                    error = "Яндекс отказал во входе: ${result.exception.message ?: ""}"
+                    busy = false
+                }
+                else -> {
+                    error = "Вход отменён."
+                    busy = false
+                }
+            }
+        }
+        Text(
+            "Откроется окно Яндекса: подтвердите вход и доступ к Диску. " +
+                "Если на телефоне есть приложение Яндекса, хватит одного нажатия.",
+            textAlign = TextAlign.Center,
+        )
+        Button(
+            enabled = !busy,
+            onClick = {
+                busy = true
+                error = null
+                launcher.launch(YandexAuthLoginOptions())
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (busy) "Подключение…" else "Войти через Яндекс") }
         error?.let {
             Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
         }
